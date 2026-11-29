@@ -1,48 +1,52 @@
-# MangaVault Source Extension SDK
+# mv-ext-sdk (Source-SDK v2)
 
-This independent Go module owns the versioned protobuf contract and the
-`hashicorp/go-plugin` gRPC adapters shared by MangaVault and generated source
-extension binaries.
+Rust SDK and shared workspace crates for MangaVault extension workers.
 
-An extension implements `sourceextsdk.SourceExtension` and calls:
+## Workspace crates
 
-```go
-sourceextsdk.Serve(implementation, sourceextsdk.ServeOptions{})
+- `mv-ext-proto` – generated `mangavault.sourceext.v2` Tonic/Prost types
+  (`proto/sourceext/v2/sourceext.proto` is wire-identical to `Server/crates/mv-ext-host`) plus
+  `DiagnosticError` ⇄ `tonic::Status` helpers. Compiled with `protox`, so no `protoc` binary is needed.
+- `mv-ext-sdk` – author API & worker runtime:
+  - `Source` trait (all RPCs default to "unsupported"), `ExtensionBuilder`, `run`
+  - `RequestCtx`: preferences, redactor, non-fatal `warn()`, upstream counters, lazy reverse
+    `HostServices` client
+  - `metadata`: typed `MangaDetailsBuilder`, `ChapterInfoBuilder`, `parse_work_status`,
+    `parse_work_type`, and `normalize_decimal_str` covering all 11 structured metadata families
+  - `Preferences`: secret/password values are only readable via `get_secret` and are masked in `Debug`
+  - `Redactor`: scrubs secrets, sensitive URL params, headers and `debug_context` keys
+  - `ExtensionConfig`: `extension.toml` parsing
+  - UDS server: per-RPC `catch_unwind`, automatic redaction of errors/warnings, `0600` socket
+- `mv-ext-http` – rate-limited HTTP client (`MvHttpClient`), challenge detector (`detect_challenge`),
+  atomic cookie/User-Agent persistence (`SessionStore`), reverse `HostServices.SolveAntiBot` bridge
+  with concurrent solve coalescing, and MIME-sniffed image streaming.
+- `mv-ext-html` – diagnostic-aware HTML parser (`HtmlDoc` / `ExtractCtx`, `ElemRef`) built on
+  `scraper`: required selectors emit `IssueKind::SiteLayoutChanged` with redacted context,
+  optional selectors emit `ResponseMeta` warnings (`optional_selector_miss`), plus `next_data`,
+  `strip_html_to_text`, `unescape_html_recursive`, and `best_srcset_url`.
+- `mv-ext-themes` – reusable theme engines (`MadaraTheme` supporting `AjaxWithFallback` /
+  `NewEndpoint` / `NoAjax` + dynamic genres + grouped quality sections, `MangaKTheme`, and
+  `MangaTaroTheme` with automatic HTTP 403 `Date` clock-skew sync), plus `date`, `chapter`, and
+  `filter` helpers.
+
+## Worker environment
+
+| Variable | Meaning |
+| :-- | :-- |
+| `MANGAVAULT_EXTENSION_ID` | extension id |
+| `MANGAVAULT_WORKER_SOCK` | UDS path the worker must listen on |
+| `MANGAVAULT_HOST_SOCK` | reverse `HostServices` UDS (optional) |
+| `MANGAVAULT_STATE_DIR` / `MANGAVAULT_CACHE_DIR` | persistent / disposable storage |
+| `MANGAVAULT_BROWSER_PATH` | Chromium path when `requires_browser` |
+
+## Usage
+
+```rust
+let cfg = ExtensionConfig::from_toml_str(include_str!("../extension.toml"))?;
+let runtime = ExtensionBuilder::new(cfg.to_extension_info("commit", "built-at"))
+    .source(MySource)
+    .build()?;
+mv_ext_sdk::run(runtime).await
 ```
 
-Regenerate protobuf bindings with:
-
-```sh
-go generate ./...
-```
-
-## Anti-bot HTTP support
-
-The `antibot` package provides a direct-first HTTP client with fallback to a
-FlareSolverr-compatible `POST /v1` endpoint. Extension workers discover the
-endpoint through `MANGAVAULT_ANTIBOT_URL`; each extension must also provide an
-explicit upstream host allowlist when constructing the client. The solver is
-only contacted after a recognizable challenge response. Returned cookies and
-the browser User-Agent are then reused by the ordinary HTTP client. Set
-`Options.StateFile` to persist that identity across worker restarts.
-
-`NewFromEnvironment` reads `MANGAVAULT_ANTIBOT_TIMEOUT_SECONDS` (1–300 seconds)
-when `Options.SolveTimeout` is unset, with a 60-second default. The solver receives
-that value as its `maxTimeout`; the HTTP request deadline allows five additional
-seconds to receive the response. A shorter solver HTTP client timeout is raised
-on a copy of that client. Explicit caller deadlines and cancellation still take
-precedence.
-
-Use `Client.Do` for documents, `Client.DoDirect` for requests that must never
-invoke the solver, and `Client.DoAsset` for binary assets. `DoAsset` detects an
-asset challenge, refreshes the identity through the configured bootstrap URL,
-and retries the binary request directly so solver JSON is never mistaken for
-asset bytes.
-
-The module path is local during development. Change it to the final private
-Forgejo/Gitea module path before publishing the first SDK tag, and update the
-workspace replacements in the backend and extension modules at the same time.
-
-## Structured manga metadata (v0.1.7)
-
-`SManga.publisher` is an optional publisher string. `SManga.characters` and `SManga.series` are repeated names; normalize source labels such as Parody or Parodies to Series, keep each name as a separate value, and omit these metadata lines from the synopsis. The added fields use tags 12–14 and remain compatible with protocol version 1 and older workers/hosts. Unavailable publisher values are omitted; unavailable lists are empty. SDK consumers should publish/use tag `v0.1.7` for these fields.
+Release builds must keep `panic = "unwind"`.
