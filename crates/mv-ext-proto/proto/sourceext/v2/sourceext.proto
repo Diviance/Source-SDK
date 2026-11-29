@@ -1,0 +1,581 @@
+syntax = "proto3";
+
+package mangavault.sourceext.v2;
+
+message Empty {}
+
+// ---------------------------------------------------------------------------
+// Extension Service (Host -> Worker over per-worker UDS)
+// ---------------------------------------------------------------------------
+service SourceExtension {
+  rpc GetManifest(Empty) returns (ExtensionManifest);
+  rpc Health(Empty) returns (WorkerHealth);
+  rpc RunDiagnostics(DiagnosticsRequest) returns (DiagnosticsReport);
+  rpc Shutdown(ShutdownRequest) returns (Empty);
+
+  rpc GetFilters(FiltersRequest) returns (FiltersResponse);
+  rpc PopularManga(ListingRequest) returns (ListingResponse);
+  rpc LatestUpdates(ListingRequest) returns (ListingResponse);
+  rpc SearchManga(SearchRequest) returns (ListingResponse);
+  rpc MangaUpdate(MangaUpdateRequest) returns (MangaUpdateResponse);
+  rpc PageList(PageListRequest) returns (PageListResponse);
+  rpc ResolveImageUrl(ResolveImageUrlRequest) returns (UrlResponse);
+  rpc GetImage(ImageRequest) returns (stream ImageStreamFrame);
+
+  // Generic identity/redirect check (replaces hardcoded Hitomi identity checks)
+  rpc ResolveIdentity(IdentityCheckRequest) returns (IdentityCheckResponse);
+  rpc MangaUrl(MangaRefRequest) returns (UrlResponse);
+  rpc ChapterUrl(ChapterRefRequest) returns (UrlResponse);
+}
+
+// ---------------------------------------------------------------------------
+// Reverse Host Services (Worker -> Host over host-services.sock UDS)
+// Eliminates worker restarts on anti-bot changes & removes solver_relay.go
+// ---------------------------------------------------------------------------
+service HostServices {
+  rpc SolveAntiBot(AntiBotSolveRequest) returns (AntiBotSolveResponse);
+  rpc ReportDiagnosticEvent(DiagnosticEvent) returns (Empty);
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_POPULAR = 1;
+  CAPABILITY_LATEST = 2;
+  CAPABILITY_SEARCH = 3;
+  CAPABILITY_MANGA_UPDATE = 4;
+  CAPABILITY_PAGE_LIST = 5;
+  CAPABILITY_IMAGE_URL = 6;
+  CAPABILITY_IMAGE_STREAM = 7;
+  CAPABILITY_STATIC_FILTERS = 8;
+  CAPABILITY_DYNAMIC_FILTERS = 9;
+  CAPABILITY_PREFERENCES = 10;
+  CAPABILITY_IDENTITY_CHECK = 11;
+  CAPABILITY_DIRECT_IMAGE_FETCH = 12;
+}
+
+enum WorkStatus {
+  WORK_STATUS_UNKNOWN = 0;
+  WORK_STATUS_ONGOING = 1;
+  WORK_STATUS_COMPLETED = 2;
+  WORK_STATUS_LICENSED = 3;
+  WORK_STATUS_PUBLISHING_FINISHED = 4;
+  WORK_STATUS_CANCELLED = 5;
+  WORK_STATUS_ON_HIATUS = 6;
+}
+
+enum WorkType {
+  WORK_TYPE_UNKNOWN = 0;
+  WORK_TYPE_MANGA = 1;
+  WORK_TYPE_MANHWA = 2;
+  WORK_TYPE_MANHUA = 3;
+  WORK_TYPE_DOUJINSHI = 4;
+  WORK_TYPE_ONESHOT = 5;
+  WORK_TYPE_WEBTOON = 6;
+  WORK_TYPE_ARTIST_CG = 7;
+  WORK_TYPE_GAME_CG = 8;
+  WORK_TYPE_IMAGE_SET = 9;
+  WORK_TYPE_ANIME = 10;
+  WORK_TYPE_OEL = 11;
+  WORK_TYPE_COMIC = 12;
+  WORK_TYPE_OTHER = 13;
+}
+
+enum TermNamespace {
+  TERM_NAMESPACE_UNSPECIFIED = 0;
+  TERM_NAMESPACE_GENRE = 1;
+  TERM_NAMESPACE_TAG = 2;
+  TERM_NAMESPACE_FEMALE_TAG = 3;
+  TERM_NAMESPACE_MALE_TAG = 4;
+  TERM_NAMESPACE_MIXED_TAG = 5;
+  TERM_NAMESPACE_OTHER_TAG = 6;
+  TERM_NAMESPACE_THEME = 7;
+  TERM_NAMESPACE_DEMOGRAPHIC = 8;
+  TERM_NAMESPACE_PARODY = 9;
+  TERM_NAMESPACE_CHARACTER = 10;
+  TERM_NAMESPACE_MAGAZINE = 11;
+  TERM_NAMESPACE_EVENT = 12;
+  TERM_NAMESPACE_IMPRINT = 13;
+}
+
+enum CreditRole {
+  CREDIT_ROLE_UNSPECIFIED = 0;
+  CREDIT_ROLE_AUTHOR = 1;
+  CREDIT_ROLE_ARTIST = 2;
+  CREDIT_ROLE_CIRCLE = 3;
+  CREDIT_ROLE_STUDIO = 4;
+  CREDIT_ROLE_PUBLISHER = 5;
+  CREDIT_ROLE_TRANSLATOR = 6;
+  CREDIT_ROLE_UPLOADER = 7;
+  CREDIT_ROLE_STAFF = 8;
+}
+
+enum PreferenceType {
+  PREFERENCE_TYPE_UNSPECIFIED = 0;
+  PREFERENCE_TYPE_STRING = 1;
+  PREFERENCE_TYPE_PASSWORD = 2;
+  PREFERENCE_TYPE_TOGGLE = 3;
+  PREFERENCE_TYPE_SELECT = 4;
+  PREFERENCE_TYPE_MULTI_SELECT = 5;
+}
+
+enum FilterType {
+  FILTER_TYPE_UNSPECIFIED = 0;
+  FILTER_TYPE_HEADER = 1;
+  FILTER_TYPE_SEPARATOR = 2;
+  FILTER_TYPE_SELECT = 3;
+  FILTER_TYPE_TEXT = 4;
+  FILTER_TYPE_CHECK_BOX = 5;
+  FILTER_TYPE_TRI_STATE = 6;
+  FILTER_TYPE_GROUP = 7;
+  FILTER_TYPE_SORT = 8;
+}
+
+enum TriState {
+  TRI_STATE_IGNORE = 0;
+  TRI_STATE_INCLUDE = 1;
+  TRI_STATE_EXCLUDE = 2;
+}
+
+enum DiagnosticDepth {
+  DIAGNOSTIC_DEPTH_UNSPECIFIED = 0;
+  DIAGNOSTIC_DEPTH_QUICK = 1;
+  DIAGNOSTIC_DEPTH_DEEP = 2;
+}
+
+enum IdentityStatus {
+  IDENTITY_STATUS_UNSPECIFIED = 0;
+  IDENTITY_STATUS_IDENTICAL = 1;
+  IDENTITY_STATUS_ALIASED = 2;
+  IDENTITY_STATUS_REMOVED = 3;
+}
+
+enum IssueKind {
+  ISSUE_KIND_UNSPECIFIED = 0;
+  ISSUE_KIND_SITE_LAYOUT_CHANGED = 1;
+  ISSUE_KIND_ANTIBOT_CHALLENGE = 2;
+  ISSUE_KIND_AUTH_EXPIRED = 3;
+  ISSUE_KIND_DOMAIN_CHANGED = 4;
+  ISSUE_KIND_RATE_LIMITED = 5;
+  ISSUE_KIND_CRYPTO_OR_SIGNING_BROKEN = 6;
+  ISSUE_KIND_UPSTREAM_SERVER_ERROR = 7;
+  ISSUE_KIND_DEPENDENCY_MISSING = 8;
+  ISSUE_KIND_EXTENSION_BUG = 9;
+  ISSUE_KIND_CONTENT_UNAVAILABLE = 10;
+}
+
+// ---------------------------------------------------------------------------
+// Manifest, Preferences & Filters
+// ---------------------------------------------------------------------------
+message ExtensionInfo {
+  string id = 1;
+  string name = 2;
+  string version = 3;
+  string upstream_name = 4;
+  string upstream_version = 5;
+  string commit = 6;
+  string built_at = 7;
+}
+
+message PreferenceOption {
+  string label = 1;
+  string value = 2;
+}
+
+message RepeatedString {
+  repeated string values = 1;
+}
+
+message PreferenceValue {
+  oneof kind {
+    string string_val = 1;
+    bool bool_val = 2;
+    RepeatedString multi_val = 3;
+  }
+}
+
+message PreferenceDef {
+  string key = 1;
+  PreferenceType type = 2;
+  string title = 3;
+  string summary = 4;
+  optional PreferenceValue default_value = 5;
+  repeated PreferenceOption options = 6;
+  bool required = 7;
+  bool secret = 8;
+}
+
+message FilterDef {
+  string id = 1;
+  FilterType type = 2;
+  string name = 3;
+  repeated string values = 4;
+  repeated string display_values = 5;
+  repeated FilterDef children = 6;
+  map<string, string> metadata = 7;
+}
+
+message SortSelection {
+  int32 index = 1;
+  bool ascending = 2;
+}
+
+message FilterChange {
+  string id = 1;
+  int32 position = 2;
+  repeated int32 path = 3;
+  oneof state {
+    int32 select_index = 4;
+    string text = 5;
+    bool checked = 6;
+    TriState tri_state = 7;
+    SortSelection sort = 8;
+    RepeatedString multi_select = 9;
+  }
+}
+
+message SourceInfo {
+  string id = 1;
+  string name = 2;
+  string display_name = 3;
+  string lang = 4;
+  string base_url = 5;
+  string home_url = 6;
+  int32 version_id = 7;
+  bool supports_latest = 8;
+  bool is_configurable = 9;
+  bool is_nsfw = 10;
+  repeated Capability capabilities = 11;
+  repeated FilterDef static_filters = 12;
+  repeated PreferenceDef preferences = 13;
+  string filter_schema_revision = 14;
+  bool requires_antibot = 15;
+  bool requires_browser = 16;
+  repeated string allowed_hosts = 17;
+}
+
+message ExtensionManifest {
+  uint32 protocol_version = 1;
+  ExtensionInfo extension = 2;
+  repeated SourceInfo sources = 3;
+}
+
+// ---------------------------------------------------------------------------
+// 11 Structured Metadata Families & Chapters
+// ---------------------------------------------------------------------------
+message Term {
+  TermNamespace namespace = 1;
+  string name = 2;
+}
+
+message Credit {
+  CreditRole role = 1;
+  string name = 2;
+}
+
+message AlternateTitle {
+  string label = 1;
+  optional string language_code = 2;
+  string title = 3;
+}
+
+message CoverCandidate {
+  string url = 1;
+  optional string label = 2;
+}
+
+message ExternalLink {
+  string provider = 1;
+  string url = 2;
+}
+
+message WorkRelation {
+  string relation_kind = 1;
+  string target_key = 2;
+  optional string target_title = 3;
+  optional string target_url = 4;
+}
+
+message UpstreamStats {
+  optional double rating_score = 1;
+  optional int32 rating_scale = 2;
+  optional int32 rating_count = 3;
+  optional int32 favorites_count = 4;
+  optional int64 views_count = 5;
+  optional int64 upstream_file_bytes = 6;
+  optional bool is_visible = 7;
+}
+
+message MangaDetails {
+  string stable_key = 1;
+  string canonical_url = 2;
+  optional string upstream_id = 3;
+  string title = 4;
+  optional string raw_title = 5;
+  repeated AlternateTitle alternate_titles = 6;
+  optional string synopsis = 7;
+  WorkStatus status = 8;
+  WorkType work_type = 9;
+  optional string language_code = 10;
+  optional int32 release_year = 11;
+  optional int64 published_at_ms = 12;
+  optional string edition_label = 13;
+  optional int32 reported_page_count = 14;
+  repeated CoverCandidate covers = 15;
+  repeated Credit credits = 16;
+  repeated Term terms = 17;
+  repeated ExternalLink links = 18;
+  repeated WorkRelation relations = 19;
+  optional UpstreamStats stats = 20;
+  bytes provider_payload = 21;
+  bool initialized = 22;
+}
+
+message ChapterInfo {
+  string stable_key = 1;
+  string canonical_url = 2;
+  string name = 3;
+  optional string chapter_number = 4;
+  optional string volume_number = 5;
+  optional string suffix = 6;
+  optional string quality_label = 7;
+  repeated string scanlators = 8;
+  optional string language_code = 9;
+  optional int64 published_at_ms = 10;
+  optional int32 reported_page_count = 11;
+  bool is_locked = 12;
+  optional string price_amount = 13;
+  bytes provider_payload = 14;
+}
+
+message PageInfo {
+  int32 index = 1;
+  optional string page_url = 2;
+  optional string image_url = 3;
+  map<string, string> fetch_headers = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Requests & Responses
+// ---------------------------------------------------------------------------
+message MangaRef {
+  string stable_key = 1;
+  string canonical_url = 2;
+  optional string upstream_id = 3;
+  bytes provider_payload = 4;
+}
+
+message ChapterRef {
+  string stable_key = 1;
+  string canonical_url = 2;
+  optional string chapter_number = 3;
+  bytes provider_payload = 4;
+}
+
+message FiltersRequest {
+  string source_id = 1;
+  map<string, PreferenceValue> preferences = 2;
+  optional string known_revision = 3;
+}
+
+message FiltersResponse {
+  string filter_schema_revision = 1;
+  repeated FilterDef filters = 2;
+  int64 ttl_seconds = 3;
+  bool unchanged = 4;
+  ResponseMeta meta = 5;
+}
+
+message ListingRequest {
+  string source_id = 1;
+  int32 page = 2;
+  string cursor = 3;
+  map<string, PreferenceValue> preferences = 4;
+}
+
+message SearchRequest {
+  string source_id = 1;
+  int32 page = 2;
+  string query = 3;
+  repeated FilterChange filters = 4;
+  string cursor = 5;
+  map<string, PreferenceValue> preferences = 6;
+}
+
+message ListingResponse {
+  repeated MangaDetails mangas = 1;
+  bool has_next_page = 2;
+  string next_cursor = 3;
+  ResponseMeta meta = 4;
+}
+
+message MangaUpdateRequest {
+  string source_id = 1;
+  MangaRef manga = 2;
+  repeated ChapterRef known_chapters = 3;
+  bool fetch_details = 4;
+  bool fetch_chapters = 5;
+  map<string, PreferenceValue> preferences = 6;
+}
+
+message MangaUpdateResponse {
+  optional MangaDetails manga = 1;
+  repeated ChapterInfo chapters = 2;
+  ResponseMeta meta = 3;
+}
+
+message PageListRequest {
+  string source_id = 1;
+  ChapterRef chapter = 2;
+  map<string, PreferenceValue> preferences = 3;
+}
+
+message PageListResponse {
+  repeated PageInfo pages = 1;
+  ResponseMeta meta = 2;
+}
+
+message ResolveImageUrlRequest {
+  string source_id = 1;
+  PageInfo page = 2;
+  map<string, PreferenceValue> preferences = 3;
+}
+
+message MangaRefRequest {
+  string source_id = 1;
+  MangaRef manga = 2;
+}
+
+message ChapterRefRequest {
+  string source_id = 1;
+  ChapterRef chapter = 2;
+}
+
+message UrlResponse {
+  string url = 1;
+  map<string, string> fetch_headers = 2;
+  ResponseMeta meta = 3;
+}
+
+message ImageRequest {
+  string source_id = 1;
+  map<string, PreferenceValue> preferences = 2;
+  oneof target {
+    PageInfo page = 3;
+    CoverCandidate cover = 4;
+  }
+}
+
+message ImageMetadata {
+  string mime = 1;
+  int64 content_length = 2;
+  map<string, string> headers = 3;
+}
+
+message ImageStreamFrame {
+  oneof payload {
+    ImageMetadata metadata = 1;
+    bytes data = 2;
+  }
+}
+
+message IdentityCheckRequest {
+  string source_id = 1;
+  MangaRef manga = 2;
+  map<string, PreferenceValue> preferences = 3;
+}
+
+message IdentityCheckResponse {
+  IdentityStatus status = 1;
+  optional string canonical_key = 2;
+  optional string canonical_url = 3;
+  ResponseMeta meta = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle, Health, Reverse HostServices & Diagnostics
+// ---------------------------------------------------------------------------
+message WorkerHealth {
+  bool ready = 1;
+  uint64 uptime_ms = 2;
+  uint32 active_rpcs = 3;
+  string version = 4;
+}
+
+message ShutdownRequest {
+  uint64 grace_ms = 1;
+  string reason = 2;
+}
+
+message DiagnosticWarning {
+  string code = 1;
+  string field = 2;
+  string message = 3;
+}
+
+message ResponseMeta {
+  repeated DiagnosticWarning warnings = 1;
+  int64 upstream_requests = 2;
+  int64 upstream_bytes = 3;
+  // Optional metadata fields that returned a value in this response.
+  repeated string present_optional_fields = 4;
+}
+
+message DiagnosticError {
+  string source_id = 1;
+  IssueKind kind = 2;
+  string code = 3;
+  string summary = 4;
+  string remediation_hint = 5;
+  bool retryable = 6;
+  int64 retry_after_ms = 7;
+  optional int32 upstream_status = 8;
+  map<string, string> debug_context = 9;
+}
+
+message DiagnosticsRequest {
+  string source_id = 1;
+  DiagnosticDepth depth = 2;
+  map<string, PreferenceValue> preferences = 3;
+  optional string canary_key = 4;
+}
+
+message DiagnosticCheck {
+  string name = 1;
+  bool passed = 2;
+  string summary = 3;
+  int64 duration_ms = 4;
+  optional DiagnosticError error = 5;
+}
+
+message DiagnosticsReport {
+  string source_id = 1;
+  DiagnosticDepth depth = 2;
+  bool overall_ok = 3;
+  repeated DiagnosticCheck checks = 4;
+}
+
+message AntiBotSolveRequest {
+  string extension_id = 1;
+  string source_id = 2;
+  string url = 3;
+  string method = 4;
+  map<string, string> headers = 5;
+  optional string body = 6;
+  int64 timeout_ms = 7;
+}
+
+message AntiBotSolveResponse {
+  int32 status = 1;
+  string final_url = 2;
+  string body = 3;
+  map<string, string> cookies = 4;
+  map<string, string> headers = 5;
+  string user_agent = 6;
+}
+
+message DiagnosticEvent {
+  string extension_id = 1;
+  string source_id = 2;
+  DiagnosticError error = 3;
+  int64 occurred_at_ms = 4;
+}

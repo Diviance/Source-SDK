@@ -1,0 +1,25 @@
+[package]
+name = "mv-ext-themes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mv-ext-sdk.workspace = true
+mv-ext-http.workspace = true
+mv-ext-html.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true
+hex.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+futures.workspace = true
+tempfile.workspace = true
+tokio.workspace = true

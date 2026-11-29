@@ -1,0 +1,54 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[workspace.dependencies]
+mv-ext-proto = { path = "crates/mv-ext-proto" }
+mv-ext-sdk = { path = "crates/mv-ext-sdk" }
+mv-ext-http = { path = "crates/mv-ext-http" }
+mv-ext-html = { path = "crates/mv-ext-html" }
+
+tonic = { version = "0.14", features = ["transport"] }
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+prost = "0.14"
+protox = "0.9"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "fs", "sync", "time", "signal", "process", "io-util"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = "0.5"
+hyper-util = { version = "0.1", features = ["tokio"] }
+async-trait = "0.1"
+bytes = "1"
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+secrecy = { version = "0.10", features = ["serde"] }
+url = "2"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tempfile = "3"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "stream", "gzip", "charset"] }
+governor = "0.10"
+cookie = "0.16"
+chrono = { version = "0.4", features = ["serde"] }
+regex = "1"
+scraper = "0.23"
+html-escape = "0.2"
+axum = "0.8"
+hex = "0.4"
+
+# Never set `panic = "abort"`: the SDK relies on unwind (`catch_unwind`) for panic containment.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
