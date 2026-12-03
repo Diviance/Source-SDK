@@ -893,7 +893,7 @@ impl MvHttpClient {
         target_url: &Url,
         err: &reqwest::Error,
     ) -> SdkError {
-        let msg = err.to_string();
+        let msg = format_error_chain(err);
         let lower = msg.to_ascii_lowercase();
         let url_path = ctx
             .redactor()
@@ -901,6 +901,8 @@ impl MvHttpClient {
 
         let looks_dns_or_tls = lower.contains("dns")
             || lower.contains("resolve")
+            || lower.contains("name resolution")
+            || lower.contains("lookup address")
             || lower.contains("name or service not known")
             || lower.contains("nodename nor servname")
             || lower.contains("certificate")
@@ -966,6 +968,23 @@ impl MvHttpClient {
         }
         SdkError::from(builder.build())
     }
+}
+
+/// Formats an error together with its nested `source()` chain, skipping empty or duplicate parts.
+fn format_error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = err.to_string();
+    let mut cur = err.source();
+    while let Some(src) = cur {
+        let part = src.to_string();
+        if !part.is_empty() && !out.contains(&part) {
+            if !out.is_empty() {
+                out.push_str(": ");
+            }
+            out.push_str(&part);
+        }
+        cur = src.source();
+    }
+    out
 }
 
 /// Extracts `path?query` from a URL string (never includes scheme/host/userinfo).
@@ -1086,6 +1105,48 @@ mod tests {
         assert_eq!(
             path_and_query("https://user:pw@ex.invalid/series/1?page=2&token=abc#frag"),
             "/series/1?page=2&token=abc"
+        );
+    }
+
+    #[test]
+    fn formats_error_chain_with_nested_sources() {
+        use std::fmt;
+
+        #[derive(Debug)]
+        struct WrappedErr {
+            msg: &'static str,
+            src: Option<Box<dyn std::error::Error + 'static>>,
+        }
+
+        impl fmt::Display for WrappedErr {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.msg)
+            }
+        }
+
+        impl std::error::Error for WrappedErr {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                self.src.as_deref()
+            }
+        }
+
+        let empty = WrappedErr { msg: "", src: None };
+        let dup = WrappedErr {
+            msg: "Name or service not known",
+            src: Some(Box::new(empty)),
+        };
+        let mid = WrappedErr {
+            msg: "failed to lookup address information: Name or service not known",
+            src: Some(Box::new(dup)),
+        };
+        let top = WrappedErr {
+            msg: "error sending request for url (https://example.invalid/)",
+            src: Some(Box::new(mid)),
+        };
+
+        assert_eq!(
+            format_error_chain(&top),
+            "error sending request for url (https://example.invalid/): failed to lookup address information: Name or service not known"
         );
     }
 }
